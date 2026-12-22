@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Text Classifier</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="card">
+    <h1>Text Classifier</h1>
+    <p class="subtitle">Sort a message into Complaint, Query, Feedback, or Other.</p>
+
+    <div class="samples">
+      <button type="button" class="chip" data-text="My order arrived two weeks late and the box was damaged.">Complaint</button>
+      <button type="button" class="chip" data-text="How can I check the status of my refund?">Query</button>
+      <button type="button" class="chip" data-text="Checkout was fast and smooth, really helpful experience.">Feedback</button>
+      <button type="button" class="chip" data-text="The office closes at 6 pm on Fridays.">Other</button>
+    </div>
+
+    <form id="classifyForm">
+      <label for="messageBox">Message</label>
+      <textarea id="messageBox" maxlength="5000" rows="5" placeholder="Type or paste a message..."></textarea>
+      <div class="row">
+        <span id="charCount">0 / 5000</span>
+        <button id="submitBtn" type="submit">Classify</button>
+      </div>
+    </form>
+
+    <div id="errorBox" class="error hidden" role="alert"></div>
+
+    <div id="resultBox" class="result hidden">
+      <div class="result-top">
+        <span class="label">Category</span>
+        <span id="categoryBadge" class="badge"></span>
+      </div>
+      <div class="conf-row">
+        <span class="label">Confidence</span>
+        <span id="confidenceText"></span>
+      </div>
+      <div class="bar-track">
+        <div id="barFill" class="bar-fill"></div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const form = document.getElementById("classifyForm");
+    const box = document.getElementById("messageBox");
+    const count = document.getElementById("charCount");
+    const btn = document.getElementById("submitBtn");
+    const errorBox = document.getElementById("errorBox");
+    const resultBox = document.getElementById("resultBox");
+    const badge = document.getElementById("categoryBadge");
+    const confText = document.getElementById("confidenceText");
+    const barFill = document.getElementById("barFill");
+    const validCategories = ["complaint", "query", "feedback", "other"];
+
+    function updateCount() {
+      count.textContent = box.value.length + " / 5000";
+    }
+
+    box.addEventListener("input", updateCount);
+
+    document.querySelectorAll(".chip").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        box.value = chip.dataset.text;
+        updateCount();
+        errorBox.classList.add("hidden");
+        box.focus();
+      });
+    });
+
+    box.addEventListener("keydown", (e) => {
+      if (e.ctrlKey && e.key === "Enter") {
+        form.requestSubmit();
+      }
+    });
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      errorBox.classList.add("hidden");
+      resultBox.classList.add("hidden");
+
+      btn.disabled = true;
+      btn.textContent = "Checking...";
+
+      try {
+        const res = await fetch("/api/classify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: box.value })
+        });
+
+        let data = {};
+        try {
+          data = await res.json();
+        } catch {
+          data = {};
+        }
+
+        if (!res.ok) {
+          errorBox.textContent = data.error || "Request failed (" + res.status + ")";
+          errorBox.classList.remove("hidden");
+          return;
+        }
+
+        const category = typeof data.category === "string" ? data.category : "Other";
+        const key = category.toLowerCase();
+        const badgeClass = validCategories.includes(key) ? key : "other";
+        const rawScore = Number(data.confidence);
+        const safeScore = Number.isFinite(rawScore) ? Math.max(0, Math.min(1, rawScore)) : 0;
+        const percent = Math.round(safeScore * 100);
+
+        badge.textContent = category;
+        badge.className = "badge " + badgeClass;
+        confText.textContent = percent + "% (" + safeScore.toFixed(2) + ")";
+        barFill.style.width = percent + "%";
+        barFill.className = "bar-fill " + badgeClass;
+        resultBox.classList.remove("hidden");
+      } catch {
+        errorBox.textContent = "Could not reach the server. Check if Spring Boot is running.";
+        errorBox.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Classify";
+      }
+    });
+  </script>
+</body>
+</html>
