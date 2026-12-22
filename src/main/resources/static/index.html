@@ -60,6 +60,11 @@
       count.textContent = box.value.length + " / 5000";
     }
 
+    function showError(message) {
+      errorBox.textContent = message;
+      errorBox.classList.remove("hidden");
+    }
+
     box.addEventListener("input", updateCount);
 
     document.querySelectorAll(".chip").forEach((chip) => {
@@ -85,11 +90,15 @@
       btn.disabled = true;
       btn.textContent = "Checking...";
 
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 45000);
+
       try {
         const res = await fetch("/api/classify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: box.value })
+          body: JSON.stringify({ text: box.value }),
+          signal: controller.signal
         });
 
         let data = {};
@@ -100,8 +109,15 @@
         }
 
         if (!res.ok) {
-          errorBox.textContent = data.error || "Request failed (" + res.status + ")";
-          errorBox.classList.remove("hidden");
+          if (res.status === 504) {
+            showError("The AI took too long to reply. Please click Classify again.");
+          } else if (res.status === 429) {
+            showError("Rate limit hit. Wait a few seconds and try again.");
+          } else if (res.status === 401) {
+            showError("API key is missing, invalid, or still activating.");
+          } else {
+            showError(data.error || "Request failed (" + res.status + ")");
+          }
           return;
         }
 
@@ -118,10 +134,14 @@
         barFill.style.width = percent + "%";
         barFill.className = "bar-fill " + badgeClass;
         resultBox.classList.remove("hidden");
-      } catch {
-        errorBox.textContent = "Could not reach the server. Check if Spring Boot is running.";
-        errorBox.classList.remove("hidden");
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          showError("Request timed out. If hosted on Render Free, wait a moment and click Classify again.");
+        } else {
+          showError("Could not reach the server. Check if Spring Boot is running.");
+        }
       } finally {
+        clearTimeout(timer);
         btn.disabled = false;
         btn.textContent = "Classify";
       }
