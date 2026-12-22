@@ -1,18 +1,21 @@
 # AI Text Classification API
 
-Simple Spring Boot backend that classifies a piece of text into `Complaint`, `Query`, `Feedback`, or `Other` using Gemini and returns a confidence score.
+Simple Spring Boot backend (with a small web page for testing) that classifies a piece of text into `Complaint`, `Query`, `Feedback`, or `Other` using Gemini and returns a confidence score.
 
 Built with Java 25 and Spring Boot 4.2.1 (Maven).
 
 ## Project Layout
 
-- `api/TagApi.java` - exposes `POST /api/classify` and checks input length/emptiness
-- `core/MsgTagger.java` - calls Gemini `generateContent`, parses the reply, and handles fallback scoring
-- `model/MsgInput.java` - request record (`text`)
-- `model/TagResult.java` - response record (`category`, `confidence`)
-- `errors/ApiErrorHandler.java` - maps bad JSON, missing keys, timeouts, and provider errors to JSON responses
+- `src/main/java/com/manikumar/classifier/api/TagApi.java` - exposes `POST /api/classify` and checks input length/emptiness
+- `src/main/java/com/manikumar/classifier/core/MsgTagger.java` - calls Gemini `generateContent`, parses the reply, and handles fallback scoring
+- `src/main/java/com/manikumar/classifier/model/MsgInput.java` - request record (`text`)
+- `src/main/java/com/manikumar/classifier/model/TagResult.java` - response record (`category`, `confidence`)
+- `src/main/java/com/manikumar/classifier/errors/ApiErrorHandler.java` - maps bad JSON, missing keys, timeouts, and provider errors to JSON responses
+- `src/main/resources/static/` - basic HTML/CSS frontend (`index.html`, `style.css`) served at `/`
+- `.github/workflows/deploy-image.yml` - builds and pushes the container image to GHCR using Spring Boot Buildpacks
+- `postman_collection.json` - sample requests for Postman
 
-## Setup
+## Local Setup
 
 Requirements: Java 25 (Maven wrapper is included, so no separate Maven install is needed).
 
@@ -36,6 +39,15 @@ Run on Linux/macOS:
 export AI_API_KEY="your_api_key"
 ./mvnw spring-boot:run
 ```
+
+## Web UI
+
+Once the server is running, open `http://localhost:8080` in a browser. The page talks directly to `POST /api/classify` and includes:
+
+- Quick sample buttons for `Complaint`, `Query`, `Feedback`, and `Other`
+- A 5000-character counter and `Ctrl + Enter` submit shortcut
+- Category badge and confidence bar for valid responses
+- Inline error messages for validation or upstream failures
 
 ## API Usage
 
@@ -71,6 +83,26 @@ When a request arrives, `MsgTagger` sends the text to the Gemini `generateConten
 
 Thought parts (if included in the response) are skipped, and any stray markdown code fences are stripped before parsing. If the model skips `confidence`, gives a value outside `0..1`, or replies in plain text instead of valid JSON, the service maps a fallback score based on simple keyword matches in the input (`0.55` for `Other`, `0.65` for 0 matches, `0.75` for 1 match, and `0.85` for 2 or more matches).
 
+## Deployment (GitHub Actions + Render)
+
+No `Dockerfile` is used. Pushing to `main` (or running the workflow manually from the Actions tab) triggers `.github/workflows/deploy-image.yml`, which builds the app with Spring Boot Buildpacks (`./mvnw -B -DskipTests spring-boot:build-image`) and pushes the image to GitHub Container Registry:
+
+`ghcr.io/man-kumar/ai-text-classification-api:latest`
+
+Before deploying on Render, open the package under GitHub **Packages** -> **Package settings** -> **Change visibility** and set it to **Public**.
+
+On Render (**New +** -> **Web Service** -> **Existing Image**):
+
+1. Use Image URL: `ghcr.io/man-kumar/ai-text-classification-api:latest`
+2. Add these environment variables (the `BPL_*` and `JAVA_TOOL_OPTIONS` values keep Paketo's JVM memory calculation inside Render's 512 MB Free tier; `PORT` is injected automatically by Render):
+   - `AI_API_KEY` = your Gemini API key
+   - `BPL_JVM_THREAD_COUNT` = `40`
+   - `BPL_JVM_HEAD_ROOM` = `10`
+   - `JAVA_TOOL_OPTIONS` = `-XX:ReservedCodeCacheSize=64M -XX:MaxMetaspaceSize=128M -XX:MaxDirectMemorySize=10M`
+3. Click **Deploy Web Service**.
+
+Render Free services typically sleep when idle, so the first request after a break may take ~30-60 seconds to wake up. After future pushes to `main` rebuild the image, use **Manual Deploy -> Deploy latest image** in Render to pull the update.
+
 ## Postman
 
-Import `postman_collection.json` from the repo root to test all four categories and the blank-text validation check. The collection uses `baseUrl = http://localhost:8080`.
+Import `postman_collection.json` from the repo root to test all four categories and the blank-text validation check. The collection uses `baseUrl = http://localhost:8080` (swap it for your Render URL to test the deployed service).
